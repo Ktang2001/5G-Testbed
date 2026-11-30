@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""ZMQ broker: connects one srsRAN gNB to three srsUEs (simulated radio)."""
+"""ZMQ broker: connects one srsRAN gNB to six srsUEs (simulated radio)."""
 
 from gnuradio import gr, blocks, zeromq
 
 SRATE = 23.04e6
 GNB_TX, GNB_RX = 2000, 2001
-UE_PORTS = [2100, 2200, 2300]  
-UE_UL_GAINS = [1.0, 0.5, 0.25]
+# One rx/tx port pair per UE: UE i receives on PORT, transmits on PORT+1.
+UE_PORTS = [2100, 2200, 2300, 2400, 2500, 2600]
+UE_UL_GAINS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
 
 
 class Broker(gr.top_block):

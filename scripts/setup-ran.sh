@@ -22,7 +22,7 @@ cd srsRAN_4G && mkdir build && cd build
 cmake .. -DENABLE_ZEROMQ=ON
 make -j"$(nproc)" srsue
 
-# Network namespaces for the 3 UEs
-for i in 1 2 3; do ip netns add ue$i || true; done
+# Network namespaces for the 6 UEs
+for i in 1 2 3 4 5 6; do ip netns add ue$i || true; done
 
 echo "RAN SETUP DONE"
