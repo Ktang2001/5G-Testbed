@@ -27,6 +27,8 @@ SLICES_DIR = os.environ.get(
 def _load_one(path):
     cp = configparser.ConfigParser()
     cp.read(path)
+    if not cp.has_section("slice"):
+        return None          # e.g. a ue*.conf srsUE config living in the same dir
     s = cp["slice"]
     scale = s.get("scale", "").strip()
     return dict(
@@ -41,7 +43,9 @@ def load_slices(directory=SLICES_DIR):
     files = sorted(glob.glob(os.path.join(directory, "*.conf")))
     if not files:
         raise FileNotFoundError(f"no slice config files in {directory}")
-    slices = [_load_one(f) for f in files]
+    slices = [s for s in (_load_one(f) for f in files) if s is not None]
+    if not slices:
+        raise FileNotFoundError(f"no [slice] config files in {directory}")
     slices.sort(key=lambda s: s["sst"])
     return slices
 

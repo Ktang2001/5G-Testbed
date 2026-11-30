@@ -1,0 +1,6 @@
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Private working document — keep out of the repository
+docs/5G-experiment-writeup.md

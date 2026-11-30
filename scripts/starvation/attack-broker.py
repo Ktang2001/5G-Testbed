@@ -28,9 +28,9 @@ from gnuradio import analog   # noise_source_c lives here, not in blocks
 
 SRATE = 23.04e6
 GNB_TX, GNB_RX = 2000, 2001
-UE_PORTS = [2100, 2200, 2300]
-UE_UL_GAINS = [1.0, 0.5, 0.25]
-ATTACK_BASE = 2400          # attacker slot i uses rx=2400+2i, tx=2401+2i
+UE_PORTS = [2100, 2200, 2300, 2400, 2500, 2600]
+UE_UL_GAINS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
+ATTACK_BASE = 2700          # attacker slot i uses rx=2700+2i, tx=2701+2i (clear of UE ports)
 ATTACK_GAIN = 1.0           # rogue UEs transmit at full power
 
 
