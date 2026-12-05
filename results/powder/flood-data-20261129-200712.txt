@@ -1,0 +1,9 @@
+=================== RESULT ===================
+experiment : data-plane UDP flood
+when       : 2026-11-29T20:07:12-07:00
+attacker UE1 -> victim UE3 (10.47.0.4), probe UE2, 20s
+victim UE3 RTT  :  80.648 ->     n/a ms
+victim UE3 loss :      0% ->    100%
+A packet flood toward the victim inflates its RTT and loss. The defense
+is the same slice isolation lever: a PRB floor keeps the victim usable.
+=============================================

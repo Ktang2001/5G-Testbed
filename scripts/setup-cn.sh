@@ -32,6 +32,7 @@ SLICES = [  # (sst, dnn, subnet, gateway, tun device)
     (4, "v2x",      "10.48.0.0/16", "10.48.0.1", "ogstun4"),
     (5, "video",    "10.49.0.0/16", "10.49.0.1", "ogstun5"),
     (6, "iot2",     "10.50.0.0/16", "10.50.0.1", "ogstun6"),
+    (7, "attacker", "10.51.0.0/16", "10.51.0.1", "ogstun7"),
 ]
 
 def edit(path, fn):
@@ -50,8 +51,8 @@ edit("/etc/open5gs/upf.yaml", lambda c: c["upf"].update(
 EOF
 
 # Extra tunnel interfaces for slices 2-6 (slice 1 uses Open5GS's default ogstun).
-# Slice i -> 10.(44+i).0.1/16 : ogstun2=10.46, ogstun3=10.47, ... ogstun6=10.50.
-for i in 2 3 4 5 6; do
+# Slice i -> 10.(44+i).0.1/16 : ogstun2=10.46, ogstun3=10.47, ... ogstun7=10.51.
+for i in 2 3 4 5 6 7; do
   dev="ogstun$i"
   ip tuntap add name "$dev" mode tun || true
   ip addr add "10.$((44 + i)).0.1/16" dev "$dev" || true
@@ -72,10 +73,11 @@ open5gs-dbctl add_ue_with_slice 999700000000003 $K $OPC iot      3 000001
 open5gs-dbctl add_ue_with_slice 999700000000004 $K $OPC v2x      4 000001
 open5gs-dbctl add_ue_with_slice 999700000000005 $K $OPC video    5 000001
 open5gs-dbctl add_ue_with_slice 999700000000006 $K $OPC iot2     6 000001
+open5gs-dbctl add_ue_with_slice 999700000000007 $K $OPC attacker 7 000001
 
 # Internet access for UEs (NAT each slice subnet out)
 sysctl -w net.ipv4.ip_forward=1
-for net in 10.45.0.0/16 10.46.0.0/16 10.47.0.0/16 10.48.0.0/16 10.49.0.0/16 10.50.0.0/16; do
+for net in 10.45.0.0/16 10.46.0.0/16 10.47.0.0/16 10.48.0.0/16 10.49.0.0/16 10.50.0.0/16 10.51.0.0/16; do
   iptables -t nat -A POSTROUTING -s $net ! -o ogstun+ -j MASQUERADE
 done
 

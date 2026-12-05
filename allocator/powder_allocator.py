@@ -17,10 +17,13 @@ import subprocess
 import sys
 import time
 
+import json
+
 from slices import SLICES, KEYS, BY_KEY, N
 from sim import (NetworkEnv, SONEngine, Reward, Orchestrator, DEFAULT_WEIGHTS,
                  ACTIONS, action_dict)
 from rl_agent import QLearningAgent, discretize
+from llm_orchestrator import LLMOrchestrator
 
 GNB_YAML = "/local/repository/config/gnb.yaml"
 GNB_BIN = "/opt/srsRAN_Project/build/apps/gnb/gnb"
@@ -131,6 +134,74 @@ def apply_allocation(alloc):
 
 
 # --------------------------------------------------------------------------- #
+# LLM-orchestrator live path (--llm): the controller's floors/caps come from the
+# model reading live telemetry, not from the fixed action table. This is the
+# live analog of allocator_attack.py -- point --notes-file at a file the attacker
+# UE writes to reproduce the controller attack against the real cell.
+# --------------------------------------------------------------------------- #
+def live_summary(meas):
+    """One round of live measurements -> the orchestrator's telemetry summary:
+    per-slice avg KPI + instantaneous SLA-violation flag (0/1)."""
+    out = {}
+    for s in SLICES:
+        tp, rtt = meas[s["key"]]
+        if s["kind"] == "latency":
+            val = rtt if rtt is not None else 999.0
+            viol = 1.0 if val > s["sla"] else 0.0
+        else:
+            val = tp
+            viol = 1.0 if val < s["sla"] else 0.0
+        out[s["key"]] = dict(avg=val, viol=viol)
+    out["backhaul"] = 0.3
+    return out
+
+
+def load_notes(path):
+    """Optional per-slice status notes (JSON {slice_key: note}). The adversary-
+    controlled telemetry channel; absent file -> honest defender (no notes)."""
+    if not path:
+        return {}
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"  (could not read notes file {path}: {e})")
+        return {}
+
+
+def apply_policy(floors, caps):
+    """Write the orchestrator's per-slice floors/caps to gnb.yaml as
+    min_prb_policy_ratio / max_prb_policy_ratio, then restart the gNB."""
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("--apply needs PyYAML:  sudo apt-get install -y python3-yaml")
+    with open(GNB_YAML) as f:
+        cfg = yaml.safe_load(f)
+    by_sst = {entry["sst"]: entry for entry in cfg["cell_cfg"]["slicing"]}
+    pol = {}
+    for s in SLICES:
+        entry = by_sst.get(s["sst"])
+        if entry is None:
+            continue
+        lo = max(0, min(100, int(round(floors[s["key"]] * 100))))
+        hi = max(1, min(100, int(round(caps[s["key"]] * 100))))
+        entry.setdefault("sched_cfg", {})
+        entry["sched_cfg"]["min_prb_policy_ratio"] = lo
+        entry["sched_cfg"]["max_prb_policy_ratio"] = hi
+        pol[s["key"]] = (lo, hi)
+    with open(GNB_YAML, "w") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False)
+    print("  rewrote gnb.yaml (min,max)_prb:", pol)
+    print("  restarting gNB (UEs will drop and re-attach)...")
+    subprocess.run(["pkill", "-9", "gnb"])
+    time.sleep(2)
+    subprocess.Popen(["sudo", GNB_BIN, "-c", GNB_YAML],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(20)
+
+
+# --------------------------------------------------------------------------- #
 def pretrain(seed=0, ticks=4000):
     """Warm the Q-table in the abstract model so the live loop starts sensible."""
     env, son, agent, orch = NetworkEnv(seed), SONEngine(), QLearningAgent(seed), Orchestrator()
@@ -155,6 +226,14 @@ def main():
     ap.add_argument("--intervals", type=int, default=10)
     ap.add_argument("--period", type=int, default=60, help="seconds between control steps")
     ap.add_argument("--apply", action="store_true", help="rewrite gnb.yaml + restart gNB")
+    ap.add_argument("--llm", action="store_true",
+                    help="drive adaptive min/max PRB from the LLM orchestrator reading "
+                         "live telemetry (instead of the fixed action table)")
+    ap.add_argument("--llm-mode", choices=["auto", "api", "offline"], default="auto")
+    ap.add_argument("--defense", choices=["none", "sanitize", "clamp"], default="none")
+    ap.add_argument("--notes-file", default=None,
+                    help="JSON {slice_key: note} of per-slice status notes fed to the "
+                         "orchestrator -- the adversary-controlled telemetry channel")
     args = ap.parse_args()
 
     if os.geteuid() != 0:
@@ -171,22 +250,39 @@ def main():
     subprocess.run(["ip", "netns", "exec", f"ue{SINK_UE}", "iperf3", "-s",
                     "-p", str(IPERF_PORT), "-D"])
 
-    print("pretraining agent in the abstract model...")
+    orch = None
+    if args.llm:
+        orch = LLMOrchestrator(mode=args.llm_mode, defense=args.defense)
+        print(f"LLM orchestrator: mode={args.llm_mode} defense={args.defense}"
+              + (f" notes-file={args.notes_file}" if args.notes_file else ""))
+    else:
+        print("pretraining agent in the abstract model...")
     agent = pretrain()
-    print(f"ready. mode={'APPLY' if args.apply else 'recommend-only'} "
+    print(f"ready. control={'LLM' if args.llm else 'RL-action'} "
+          f"mode={'APPLY' if args.apply else 'recommend-only'} "
           f"intervals={args.intervals} period={args.period}s\n")
 
     os.makedirs("/local/results", exist_ok=True)
     log = open("/local/results/allocator.log", "a")
     for i in range(1, args.intervals + 1):
         meas = {s["key"]: measure_slice(s, sink_ip) for s in SLICES}
-        state = infer_state(meas)
-        allowed = SONEngine().allowed_actions(0.3)
-        a = agent.greedy_action(state, allowed)
-        alloc = action_dict(a)
-        line = (f"[{time.strftime('%H:%M:%S')}] interval {i}/{args.intervals} "
-                f"action={a} alloc={{" +
-                ", ".join(f'{k}:{alloc[k]:.2f}' for k in KEYS) + "}")
+        if args.llm:
+            summary = live_summary(meas)
+            notes = load_notes(args.notes_file)
+            w = dict(DEFAULT_WEIGHTS)
+            decision = orch.decide(summary, notes, w)
+            line = (f"[{time.strftime('%H:%M:%S')}] interval {i}/{args.intervals} "
+                    f"[{decision['source']}] "
+                    f"floors={{" + ", ".join(f'{k}:{orch.floors[k]:.2f}' for k in KEYS) + "} "
+                    f"caps={{" + ", ".join(f'{k}:{orch.caps[k]:.2f}' for k in KEYS) + "}")
+        else:
+            state = infer_state(meas)
+            allowed = SONEngine().allowed_actions(0.3)
+            a = agent.greedy_action(state, allowed)
+            alloc = action_dict(a)
+            line = (f"[{time.strftime('%H:%M:%S')}] interval {i}/{args.intervals} "
+                    f"action={a} alloc={{" +
+                    ", ".join(f'{k}:{alloc[k]:.2f}' for k in KEYS) + "}")
         print(line)
         for s in SLICES:
             tp, rtt = meas[s["key"]]
@@ -194,7 +290,10 @@ def main():
                   f"rtt {rtt if rtt is not None else 'n/a'} ms")
         log.write(line + "\n"); log.flush()
         if args.apply:
-            apply_allocation(alloc)
+            if args.llm:
+                apply_policy(orch.floors, orch.caps)
+            else:
+                apply_allocation(alloc)
         if i < args.intervals:
             time.sleep(args.period)
     log.close()

@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""ZMQ broker: connects one srsRAN gNB to six srsUEs (simulated radio)."""
+"""ZMQ broker: connects one srsRAN gNB to the srsUEs (simulated radio).
+
+Seven UEs: the six service slices (ports 2100..2600) plus the attacker slice's
+UE on 2700 (config/slices/ue7.conf). NB: attack-broker.py's RACH-flood slots
+also start at 2700 -- that is a separate experiment; don't run both with a
+7-UE bring-up without moving its ATTACK_BASE.
+"""
 
 from gnuradio import gr, blocks, zeromq
 
 SRATE = 23.04e6
 GNB_TX, GNB_RX = 2000, 2001
 # One rx/tx port pair per UE: UE i receives on PORT, transmits on PORT+1.
-UE_PORTS = [2100, 2200, 2300, 2400, 2500, 2600]
-UE_UL_GAINS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5]
+UE_PORTS = [2100, 2200, 2300, 2400, 2500, 2600, 2700]
+UE_UL_GAINS = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.5]
 
 
 class Broker(gr.top_block):
