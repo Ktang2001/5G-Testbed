@@ -5,7 +5,12 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y build-essential cmake git pkg-config libfftw3-dev libmbedtls-dev \
   libsctp-dev libyaml-cpp-dev libgtest-dev libzmq3-dev libboost-program-options-dev \
-  libconfig++-dev gnuradio
+  libconfig++-dev gnuradio python3-pip python3-yaml
+
+# Python deps for the SON-RL allocator and its LLM orchestrator. The allocator
+# falls back to an offline simulated-LLM if the SDK/key/network are absent, so
+# this install is only needed to drive the real model (allocator/llm_orchestrator.py).
+pip3 install --no-input anthropic || echo "WARN: anthropic SDK not installed; LLM orchestrator will run offline only"
 
 cd /opt
 
@@ -22,7 +27,7 @@ cd srsRAN_4G && mkdir build && cd build
 cmake .. -DENABLE_ZEROMQ=ON
 make -j"$(nproc)" srsue
 
-# Network namespaces for the 6 UEs
-for i in 1 2 3 4 5 6; do ip netns add ue$i || true; done
+# Network namespaces for the 6 service UEs + the attacker UE (ue7)
+for i in 1 2 3 4 5 6 7; do ip netns add ue$i || true; done
 
 echo "RAN SETUP DONE"

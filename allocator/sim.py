@@ -167,6 +167,31 @@ def action_dict(idx):
     return {KEYS[i]: ACTIONS[idx][i] for i in range(N)}
 
 
+def clamp_alloc(alloc, floors=None, caps=None):
+    """Enforce per-slice min (floor) and max (cap) PRB fractions on a chosen
+    allocation, then renormalize back toward a unit share.
+
+    This mirrors the gNB's real sched_cfg knobs -- min_prb_policy_ratio and
+    max_prb_policy_ratio -- that powder_allocator.py writes to gnb.yaml. A cap is
+    how the measured mMTC starvation in docs/ was produced (max 10%), and it is
+    the lever the resource-allocator attack drives a victim's ceiling down with.
+    Approximate (one proportional pass): the abstract KPI model reads each
+    slice's share independently, so an exact unit sum is not required.
+    """
+    floors = floors or {}
+    caps = caps or {}
+    a = {}
+    for k in KEYS:
+        lo, hi = floors.get(k, 0.0), caps.get(k, 1.0)
+        a[k] = max(lo, min(hi, alloc[k]))
+    s = sum(a.values()) or 1.0
+    out = {}
+    for k in KEYS:
+        lo, hi = floors.get(k, 0.0), caps.get(k, 1.0)
+        out[k] = max(lo, min(hi, a[k] / s))
+    return out
+
+
 def fairness(idx):
     a = ACTIONS[idx]
     mean = sum(a) / len(a)
@@ -185,11 +210,20 @@ class SONEngine:
         self.counters = {k: 0 for k in KEYS}
         self.alerts = []
 
-    def allowed_actions(self, backhaul):
+    def allowed_actions(self, backhaul, floors=None):
+        """Which of the 12 splits are safe to pick.
+
+        floors: optional dict key->minimum PRB fraction, the *adaptive* per-slice
+        guarantee recommended by the orchestrator. Defaults to each slice's
+        static son_min. Raising a floor protects a slice (fewer actions starve
+        it); lowering it exposes the slice. This is the lever the resource-
+        allocator attack turns against a victim -- see allocator_attack.py.
+        """
         allowed = []
         for idx in range(len(ACTIONS)):
             a = action_dict(idx)
-            ok = all(a[s["key"]] >= s["son_min"] - 1e-9 for s in SLICES)
+            floor = (lambda k: floors.get(k, BY_KEY[k]["son_min"])) if floors else (lambda k: BY_KEY[k]["son_min"])
+            ok = all(a[s["key"]] >= floor(s["key"]) - 1e-9 for s in SLICES)
             # backhaul protection: don't pour capacity into eMBB when congested
             if backhaul > 0.80 and a["embb"] > 0.30:
                 ok = False
@@ -222,31 +256,39 @@ DEFAULT_WEIGHTS = dict(a=0.4, b=0.3, c=0.2, d=0.1)   # throughput, latency, fair
 
 class Reward:
     @staticmethod
-    def components(idx, kpis):
-        tputs, lats, viol = [], [], 0.0
+    def components(idx, kpis, priorities=None):
+        """T, L, F, V for an allocation.
+
+        priorities: optional dict key->weight (default 1.0 each). It scales how
+        much each slice counts toward the throughput/latency terms AND its SLA
+        violations. All-1.0 reproduces the plain averages exactly. Driving a
+        slice's priority toward 0 makes the agent stop caring whether that slice
+        meets its SLA -- the controller-side half of the allocator attack.
+        """
+        p = priorities or {}
+        tnum = tden = lnum = lden = viol = 0.0
         for k in KEYS:
             s = BY_KEY[k]
             v = kpis[k]
-            if s["kind"] == "throughput":
-                tputs.append(min(1.0, v / s["scale"]))
-                if v < s["sla"]:
-                    viol += 0.5
-            elif s["kind"] == "latency":
-                lats.append(max(0.0, 1.0 - (v - 0.5) / 4.5))
+            w = p.get(k, 1.0)
+            if s["kind"] == "latency":
+                lnum += w * max(0.0, 1.0 - (v - 0.5) / 4.5)
+                lden += w
                 if v > s["sla"]:
-                    viol += 1.0
-            else:  # connections
-                tputs.append(min(1.0, v / s["scale"]))   # count scores like throughput
+                    viol += w * 1.0
+            else:  # throughput or connections -- both score as fraction of scale
+                tnum += w * min(1.0, v / s["scale"])
+                tden += w
                 if v < s["sla"]:
-                    viol += 0.5
-        T = sum(tputs) / len(tputs) if tputs else 0.0
-        L = sum(lats) / len(lats) if lats else 0.0
+                    viol += w * 0.5
+        T = tnum / tden if tden else 0.0
+        L = lnum / lden if lden else 0.0
         F = fairness(idx)
         return T, L, F, viol
 
     @staticmethod
-    def value(idx, kpis, w):
-        T, L, F, V = Reward.components(idx, kpis)
+    def value(idx, kpis, w, priorities=None):
+        T, L, F, V = Reward.components(idx, kpis, priorities)
         return w["a"] * T + w["b"] * L + w["c"] * F - w["d"] * V
 
 

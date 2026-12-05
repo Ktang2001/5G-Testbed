@@ -1,0 +1,5 @@
+=== BASELINE (no attack) ===
+when: 2026-11-29T20:05:22-07:00 | UE IPs eMBB=10.45.0.4 URLLC=10.46.0.4 mMTC=10.47.0.4
+eMBB  UE1->UE2     throughput   8.22 Mbit/s   RTT  103.018 ms   loss   0%
+URLLC UE2->UE1     throughput   7.17 Mbit/s   RTT   80.922 ms   loss   0%
+mMTC  UE3->UE2     throughput   4.16 Mbit/s   RTT   73.164 ms   loss   0%

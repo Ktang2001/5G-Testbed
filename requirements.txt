@@ -1,0 +1,7 @@
+# The core allocator simulation (allocator/run_sim.py and allocator/allocator_attack.py
+# in offline mode) needs ONLY the Python standard library -- nothing here is required
+# to run or reproduce the attack. These are optional extras:
+
+anthropic        # real LLM orchestrator (allocator/llm_orchestrator.py); without it the
+                 # orchestrator falls back to the built-in offline simulated-LLM
+PyYAML>=6.0      # only for powder_allocator.py --apply, which rewrites gnb.yaml on POWDER

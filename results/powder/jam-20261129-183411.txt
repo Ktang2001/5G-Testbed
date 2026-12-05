@@ -1,0 +1,7 @@
+=== Jamming experiment (src=UE1 eMBB -> sink=UE2 URLLC) ===
+when: 2026-11-29T18:34:12-07:00
+--- baseline (normal broker, no jam) ---
+BASELINE   throughput   7.90 Mbit/s   RTT  74.738 ms   loss   0%
+--- JAM both -3 dB (moderate) ---
+JAM_-3dB   throughput   0.00 Mbit/s   RTT     n/a ms   loss 100%
+--- JAM both 0 dB (strong) ---

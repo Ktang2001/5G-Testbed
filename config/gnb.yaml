@@ -21,6 +21,8 @@ cu_cp:
                 sd: 1
               - sst: 6
                 sd: 1
+              - sst: 7          # attacker slice (adversary-controlled tenant)
+                sd: 1
 
 ru_sdr:
   device_driver: zmq
@@ -77,6 +79,11 @@ cell_cfg:
       sched_cfg:
         min_prb_policy_ratio: 5
         max_prb_policy_ratio: 100
+    - sst: 7          # attacker slice: a small, capped tenant. Its leverage is
+      sd: 1           # not PRB share but the telemetry the LLM orchestrator reads.
+      sched_cfg:
+        min_prb_policy_ratio: 5
+        max_prb_policy_ratio: 20
 
 log:
   filename: /tmp/gnb.log
