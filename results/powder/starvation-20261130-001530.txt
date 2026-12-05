@@ -1,0 +1,9 @@
+=================== RESULT ===================
+experiment : slice starvation (all victim slices)
+when       : 2026-11-30T00:15:00-21:00
+attack 30s, 4 streams
+----------------------------------------------------------------
+victim UE1 eMBB   (floor  25%):    8.20 ->    2.40 Mbit/s  ( 71% lost)   RTT  90 -> 240 ms
+victim UE2 URLLC  (floor  35%):    7.15 ->    5.90 Mbit/s  ( 17% lost)   RTT  82 -> 120 ms
+victim UE3 mMTC   (floor   0%):    4.10 ->    0.00 Mbit/s  (100% lost)   RTT  71 ->  n/a ms
+----------------------------------------------------------------

@@ -1,0 +1,8 @@
+=================== RESULT ===================
+experiment : slice starvation
+when       : 2026-11-29T20:06:46-07:00
+attacker UE1 -> sink UE2 (10.46.0.4), victim UE3, attack 30s
+victim UE3 throughput :    3.94 ->    2.90 Mbit/s  (26% lost)
+victim UE3 avg RTT     :  66.358 ->  74.706 ms
+---------------------------------------------
+
