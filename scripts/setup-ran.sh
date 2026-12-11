@@ -12,6 +12,10 @@ apt-get install -y build-essential cmake git pkg-config libfftw3-dev libmbedtls-
 # this install is only needed to drive the real model (allocator/llm_orchestrator.py).
 pip3 install --no-input anthropic || echo "WARN: anthropic SDK not installed; LLM orchestrator will run offline only"
 
+# numpy backs the SON-RL tabular Q-agent (allocator/son_rl/): the complete
+# SON + Q-learning + reward-orchestrator controller and its hardware backend.
+pip3 install --no-input numpy || echo "WARN: numpy not installed; son_rl controller will not load the Q-table"
+
 cd /opt
 
 # srsRAN Project (gNB)
